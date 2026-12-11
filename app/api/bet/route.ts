@@ -1,33 +1,33 @@
 // app/api/bet/route.ts
 import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
 import { AmbEngine } from '@/lib/amb-engine';
-
-// Simulasi Database
-const users = {
-  user1: { balance: 1000000, id: 'user1' }, // Rp 1.000.000
-};
+import { BetRequest, BetResponse } from '@/types';
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const { userId, amount, game, odds } = body;
-    
-    // 1. Ambil data dari header (simulasi IP dan Device ID)
+    const body: BetRequest = await req.json();
+    const { userId, amount, gameId, gameType } = body;
+
+    // 1. Ambil data header untuk analisis risiko
     const ip = req.headers.get('x-forwarded-for') || '127.0.0.1';
-    const deviceFingerprint = req.headers.get('x-device-id') || 'default-fp';
+    const deviceFp = req.headers.get('x-device-id') || 'default-fp';
+    const userAgent = req.headers.get('user-agent') || '';
 
     // 2. Jalankan Amb Engine
-    const riskProfile = AmbEngine.analyzeRisk(ip, deviceFingerprint);
-    
-    if (riskProfile.isBlocked) {
-      return NextResponse.json(
-        { error: 'Terdeteksi aktivitas mencurigakan', riskScore: riskProfile.riskScore },
-        { status: 403 }
-      );
+    const riskProfile = AmbEngine.analyze(ip, deviceFp, userAgent);
+    AmbEngine.applyToUser(userId, riskProfile);
+
+    if (riskProfile.blocked) {
+      return NextResponse.json({
+        success: false,
+        message: 'Akun Anda diblokir sementara karena aktivitas mencurigakan.',
+        riskCheck: riskProfile
+      }, { status: 403 });
     }
 
     // 3. Validasi User & Saldo
-    const user = users[userId];
+    const user = db.getUser(userId);
     if (!user) {
       return NextResponse.json({ error: 'User tidak ditemukan' }, { status: 404 });
     }
@@ -36,48 +36,57 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Saldo tidak cukup' }, { status: 400 });
     }
 
-    // 4. Simulasi Payment Gateway Sandbox
-    // Dalam realita, ini akan memanggil API Stripe/PayPal
-    const paymentSuccess = await simulatePaymentGateway(amount, userId);
+    // 4. Kurangi Saldo
+    db.updateUserBalance(userId, -amount);
+
+    // 5. Simulasi Hasil Game (RNG)
+    // Ini bisa diganti dengan logika game spesifik (misal: spin reel slot)
+    const winChance = 0.45; // 45% peluang menang (house edge 5%)
+    const isWin = Math.random() < winChance;
     
-    if (!paymentSuccess) {
-      return NextResponse.json({ error: 'Pembayaran gagal' }, { status: 500 });
+    let payout = 0;
+    let result: 'WIN' | 'LOSE' = 'LOSE';
+
+    if (isWin) {
+      // Misal RTP rata-rata 2x untuk demo
+      payout = amount * 2; 
+      result = 'WIN';
+      db.updateUserBalance(userId, payout);
     }
 
-    // 5. Proses Taruhan
-    user.balance -= amount;
-    
-    // Simulasi hasil permainan (50% menang)
-    const isWin = Math.random() > 0.5;
-    let winnings = 0;
-    
+    // 6. Catat Transaksi
+    db.addTransaction({
+      userId,
+      type: 'BET',
+      amount: -amount, // Negatif karena keluar
+      status: 'SUCCESS',
+      game: gameId,
+      metadata: { result, payout }
+    });
+
     if (isWin) {
-      winnings = Math.floor(amount * odds);
-      user.balance += winnings;
+      db.addTransaction({
+        userId,
+        type: 'WIN',
+        amount: payout,
+        status: 'SUCCESS',
+        game: gameId
+      });
     }
+
+    // Refresh user data untuk response terbaru
+    const updatedUser = db.getUser(userId);
 
     return NextResponse.json({
       success: true,
       transactionId: Math.random().toString(36).substr(2, 9),
-      result: isWin ? 'MENANG' : 'KALAH',
-      winnings,
-      newBalance: user.balance,
-      riskProfile: { score: riskProfile.riskScore, blocked: riskProfile.isBlocked }
+      result,
+      payout,
+      newBalance: updatedUser?.balance || 0,
+      riskCheck: { score: riskProfile.score, blocked: riskProfile.blocked }
     });
 
   } catch (error) {
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
-}
-
-// Sandbox Payment Gateway Simulator
-async function simulatePaymentGateway(amount: number, userId: string): Promise<boolean> {
-  // Simulasi delay jaringan
-  await new Promise(resolve => setTimeout(resolve, 500));
-  
-  // Logika sederhana: Selalu sukses kecuali jumlah ganjil (untuk demo error)
-  if (amount % 2 !== 0) return false;
-  
-  console.log(`[SANDBOX] Pembayaran ${amount} dari ${userId} berhasil disetujui.`);
-  return true;
 }
