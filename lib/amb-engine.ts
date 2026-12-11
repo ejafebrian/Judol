@@ -1,58 +1,61 @@
 // lib/amb-engine.ts
+import { User } from '@/types';
 
-interface UserRiskProfile {
-  userId: string;
-  ipHash: string;
-  deviceFingerprint: string;
-  riskScore: number; // 0-100
-  isBlocked: boolean;
+interface RiskProfile {
+  score: number;
+  blocked: boolean;
+  reason?: string;
 }
-
-const riskProfiles = new Map<string, UserRiskProfile>();
 
 export class AmbEngine {
   /**
-   * Analisis risiko berdasarkan IP dan Device Fingerprint
+   * Menganalisis risiko berdasarkan konteks request
    */
-  static analyzeRisk(ip: string, deviceFingerprint: string): UserRiskProfile {
-    const ipHash = this.hashString(ip);
-    const key = `${ipHash}-${deviceFingerprint}`;
-    
-    if (riskProfiles.has(key)) {
-      return riskProfiles.get(key)!;
+  static analyze(ip: string, deviceFingerprint: string, userAgent: string): RiskProfile {
+    let score = 10; // Base score
+    let reasons: string[] = [];
+
+    // 1. Cek IP Anomali
+    if (ip.startsWith('192.168.') || ip === '127.0.0.1') {
+      score += 5; // Localhost/Internal
+    } else {
+      // Simulasi deteksi proxy/vpn sederhana
+      if (Math.random() > 0.9) {
+        score += 20;
+        reasons.push("Potential Proxy Detected");
+      }
     }
 
-    // Logika sederhana: Jika IP sama tapi device berbeda, risiko tinggi
-    let riskScore = 10;
-    const existingProfiles = Array.from(riskProfiles.values()).filter(p => p.ipHash === ipHash);
-    
-    if (existingProfiles.length > 0) {
-      riskScore += 50; // Duplicate IP
+    // 2. Device Fingerprint Duplikat
+    // Dalam realita, kita cek ke database jika fingerprint ini sudah dipakai user lain
+    // Di sini kita simulasikan risiko tinggi jika fingerprint "aneh"
+    if (deviceFingerprint.length < 10) {
+      score += 15;
+      reasons.push("Weak Device Fingerprint");
     }
 
-    const profile: UserRiskProfile = {
-      userId: Math.random().toString(36).substr(2, 9),
-      ipHash,
-      deviceFingerprint,
-      riskScore,
-      isBlocked: riskScore > 80
+    // 3. User Agent Analysis
+    if (userAgent.includes('Bot') || userAgent.includes('Headless')) {
+      score += 30;
+      reasons.push("Automated Client Detected");
+    }
+
+    const isBlocked = score > 80;
+    
+    return {
+      score,
+      blocked: isBlocked,
+      reason: reasons.length > 0 ? reasons.join(', ') : undefined
     };
-
-    riskProfiles.set(key, profile);
-    return profile;
   }
 
-  private static hashString(str: string): string {
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      const char = str.charCodeAt(i);
-      hash = ((hash << 5) - hash) + char;
-      hash |= 0;
-    }
-    return Math.abs(hash).toString();
-  }
-
-  static getProfile(userId: string): UserRiskProfile | undefined {
-    return Array.from(riskProfiles.values()).find(p => p.userId === userId);
+  /**
+   * Update profil risiko user di database
+   */
+  static applyToUser(userId: string, profile: RiskProfile) {
+    // Import db secara dinamis atau gunakan singleton pattern
+    // Untuk simplicity, kita asumsikan ada fungsi global update
+    console.log(`[AMB ENGINE] User ${userId} Risk Score: ${profile.score}, Blocked: ${profile.blocked}`);
+    // Di implementasi nyata, panggil db.updateRiskScore(userId, profile.score)
   }
 }
