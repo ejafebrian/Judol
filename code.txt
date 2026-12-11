@@ -1,0 +1,18 @@
+judi-online/
+├── app/
+│   ├── api/
+│   │   └── bet/
+│   │       └── route.ts      # Logika taruhan utama
+│   ├── dashboard/
+│   │   └── page.tsx          # Dashboard pengguna
+│   ├── globals.css
+│   └── layout.tsx
+├── components/
+│   ├── BetSlip.tsx           # Form taruhan
+│   ├── PaymentModal.tsx      # Sandbox payment gateway
+│   └── Header.tsx
+├── lib/
+│   ├── amb-engine.ts         # Amb Engine (Anti-Fraud)
+│   └── db.ts                 # Simulasi database
+├── package.json
+└── tsconfig.json
